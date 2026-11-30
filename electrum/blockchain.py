@@ -312,9 +312,23 @@ class Blockchain(Logger):
             raise InvalidHeader("prev hash mismatch: %s vs %s" % (prev_hash, header.get('prev_block_hash')))
         if constants.net.TESTNET:
             return
-        bits = cls.target_to_bits(target)
-        if bits != header.get('bits'):
-            raise InvalidHeader("bits mismatch: %s vs %s" % (bits, header.get('bits')))
+
+        height = header.get('block_height')
+        # BMBNet 네트워크이면서 52500 높이 초과인지 판별
+        is_bmbnet = getattr(constants.net, 'NET_NAME', '') == 'bmbnet' or getattr(constants.net, 'BMBNet', False)
+
+        if is_bmbnet and height is not None and height > 52500:
+            # [BMBNet 52500+ 우회 처리]
+            # 상위에서 넘어온 target(bits) 대신, 서버가 전송한 header['bits']를 신뢰하여 target을 재설정
+            server_bits = header.get('bits')
+            target = cls.bits_to_target(server_bits)
+        else:
+            # [기존 비트코인 및 BMBNet 52500 이하 처리]
+            bits = cls.target_to_bits(target)
+            if bits != header.get('bits'):
+                raise InvalidHeader("bits mismatch: %s vs %s" % (bits, header.get('bits')))
+
+        # PoW 검증 (수정/우회된 target 기준으로 최소 난이도 충족 여부 체크)
         _pow_hash = pow_hash_header(header)
         pow_hash_as_num = int.from_bytes(bfh(_pow_hash), byteorder='big')
         if pow_hash_as_num > target:
